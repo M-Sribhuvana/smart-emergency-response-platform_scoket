@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Member 3 Socket Test</title>
+  <style>
+    body {
+      font-family: monospace;
+      background: #0f0f1a;
+      color: #f1f5f9;
+      padding: 30px;
+    }
+    h2 { color: #a78bfa; }
+    .section {
+      background: #1e1e35;
+      border: 1px solid #4f46e5;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    button {
+      background: #4f46e5;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin: 5px;
+      font-size: 14px;
+    }
+    button.red { background: #dc2626; }
+    button.green { background: #16a34a; }
+    #log {
+      background: #0a0a14;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 15px;
+      height: 300px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+    .status {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      margin-left: 10px;
+    }
+    .online  { background: #14532d; color: #22c55e; }
+    .offline { background: #374151; color: #9ca3af; }
+    select, input {
+      background: #1e293b;
+      color: #f1f5f9;
+      border: 1px solid #4f46e5;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin: 5px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>🚨 Member 3 — Socket.io Live Test</h2>
+
+  <!-- CONNECTION -->
+  <div class="section">
+    <strong>Step 1 — Connect as a user</strong>
+    <span id="conn-status" class="status offline">● Offline</span>
+    <br><br>
+    <label>Your ID: <input id="user-id" value="user_001" style="width:120px"></label>
+    <label>Role:
+      <select id="role">
+        <option value="user">Victim (user)</option>
+        <option value="responder">Responder</option>
+      </select>
+    </label>
+    <button onclick="connectSocket()">Connect</button>
+    <button onclick="disconnectSocket()" style="background:#374151">Disconnect</button>
+  </div>
+
+  <!-- SOS -->
+  <div class="section">
+    <strong>Step 2 — Send SOS alert</strong>
+    <br><br>
+    <label>Alert type:
+      <select id="alert-type">
+        <option value="medical">Medical</option>
+        <option value="fire">Fire</option>
+        <option value="police">Police</option>
+      </select>
+    </label>
+    <button class="red" onclick="sendSOS()">🚨 Trigger SOS</button>
+  </div>
+
+  <!-- RESPONDER ACTIONS -->
+  <div class="section">
+    <strong>Step 3 — Responder actions</strong>
+    <br><br>
+    <label>Alert ID to accept: <input id="accept-alert-id" placeholder="alert_001" style="width:150px"></label>
+    <button class="green" onclick="acceptAlert()">✅ Accept Alert</button>
+    <br><br>
+    <label>Alert ID to track: <input id="track-alert-id" placeholder="alert_001" style="width:150px"></label>
+    <button onclick="startTracking()">📍 Start Sending Location</button>
+    <button onclick="stopTracking()" style="background:#374151">Stop</button>
+  </div>
+
+  <!-- RESOLVE -->
+  <div class="section">
+    <strong>Step 4 — Resolve alert</strong>
+    <br><br>
+    <label>Alert ID: <input id="resolve-alert-id" placeholder="alert_001" style="width:150px"></label>
+    <button onclick="resolveAlert()" style="background:#0f766e">✅ Mark Resolved</button>
+  </div>
+
+  <!-- LOG -->
+  <div class="section">
+    <strong>Live Event Log</strong>
+    <button onclick="clearLog()" style="background:#374151;float:right">Clear</button>
+    <br><br>
+    <div id="log">Waiting for events...</div>
+  </div>
+
+  <!-- Socket.io client library -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+
+  <script>
+    let socket = null;
+    let trackingInterval = null;
+    let mockLat = 17.3850;
+    let mockLng = 78.4867;
+
+    function log(msg, color = "#f1f5f9") {
+      const div = document.getElementById("log");
+      const time = new Date().toLocaleTimeString();
+      div.innerHTML += `<div style="color:${color}"><span style="color:#64748b">[${time}]</span> ${msg}</div>`;
+      div.scrollTop = div.scrollHeight;
+    }
+
+    function clearLog() {
+      document.getElementById("log").innerHTML = "";
+    }
+
+    function connectSocket() {
+      const userId = document.getElementById("user-id").value;
+      const role   = document.getElementById("role").value;
+
+      if (socket && socket.connected) {
+        log("⚠️ Already connected. Disconnect first.", "#f59e0b");
+        return;
+      }
+
+      socket = io("http://localhost:5000", { transports: ["websocket"] });
+
+      socket.on("connect", () => {
+        document.getElementById("conn-status").textContent = "● Online";
+        document.getElementById("conn-status").className = "status online";
+        log(`✅ Connected as <b>${userId}</b> (${role}) — Socket ID: ${socket.id}`, "#22c55e");
+        socket.emit("register", { userId, role });
+        log(`📤 Emitted: register → { userId: "${userId}", role: "${role}" }`, "#60a5fa");
+      });
+
+      // ---- INCOMING EVENTS ----
+
+      socket.on("new_alert", (data) => {
+        log(`🚨 new_alert received! Type: ${data.type} | Location: ${data.location?.lat}, ${data.location?.lng} | ID: ${data.alertId}`, "#ef4444");
+        document.getElementById("accept-alert-id").value = data.alertId;
+        document.getElementById("track-alert-id").value  = data.alertId;
+        document.getElementById("resolve-alert-id").value = data.alertId;
+      });
+
+      socket.on("responder_assigned", (data) => {
+        log(`🚑 responder_assigned! Responder: ${data.responderId} | ${data.message}`, "#22c55e");
+      });
+
+      socket.on("live_location", (data) => {
+        log(`📍 live_location → lat: ${data.location?.lat?.toFixed(4)}, lng: ${data.location?.lng?.toFixed(4)}`, "#a78bfa");
+      });
+
+      socket.on("alert_taken", (data) => {
+        log(`🔒 alert_taken — Alert ${data.alertId} accepted by ${data.responderId}`, "#f59e0b");
+      });
+
+      socket.on("alert_closed", (data) => {
+        log(`✅ alert_closed — ${data.message}`, "#22c55e");
+      });
+
+      socket.on("disconnect", () => {
+        document.getElementById("conn-status").textContent = "● Offline";
+        document.getElementById("conn-status").className = "status offline";
+        log("❌ Disconnected from server", "#ef4444");
+      });
+    }
+
+    function disconnectSocket() {
+      if (socket) { socket.disconnect(); socket = null; }
+    }
+
+    function sendSOS() {
+      if (!socket || !socket.connected) {
+        log("⚠️ Connect first!", "#f59e0b"); return;
+      }
+      const alertId   = "alert_" + Date.now();
+      const alertType = document.getElementById("alert-type").value;
+      const payload   = {
+        alertId,
+        type: alertType,
+        location: { lat: mockLat, lng: mockLng },
+        userId: document.getElementById("user-id").value,
+        message: "Urgent help needed!"
+      };
+      socket.emit("sos_triggered", payload);
+      log(`📤 Emitted: sos_triggered → ID: ${alertId}, Type: ${alertType}`, "#f87171");
+
+        socket.emit("join_alert_room", { alertId });
+        log(`📤 Emitted: join_alert_room → ${alertId}`, "#60a5fa");
+
+
+      // Auto-fill the ID fields
+      document.getElementById("accept-alert-id").value  = alertId;
+      document.getElementById("track-alert-id").value   = alertId;
+      document.getElementById("resolve-alert-id").value = alertId;
+    }
+
+function acceptAlert() {
+  if (!socket || !socket.connected) {
+    log("⚠️ Connect first!", "#f59e0b"); return;
+  }
+  const alertId     = document.getElementById("accept-alert-id").value;
+  const responderId = document.getElementById("user-id").value;
+
+  // Add victimId field — hardcode or add an input
+  const victimId = "user_001"; // whoever sent the SOS
+
+  socket.emit("accept_alert", {
+    alertId,
+    responderId,
+    userId: victimId,   // ← this is the new line
+    responderLocation: { lat: mockLat + 0.01, lng: mockLng + 0.01 }
+  });
+  log(`📤 Emitted: accept_alert → Alert: ${alertId} | Responder: ${responderId}`, "#34d399");
+
+  socket.emit("join_alert_room", { alertId });
+  log(`📤 Emitted: join_alert_room → ${alertId}`, "#60a5fa");
+}
+
+    function startTracking() {
+      if (!socket || !socket.connected) {
+        log("⚠️ Connect first!", "#f59e0b"); return;
+      }
+      const alertId     = document.getElementById("track-alert-id").value;
+      const responderId = document.getElementById("user-id").value;
+
+      if (trackingInterval) clearInterval(trackingInterval);
+
+      log(`📍 Started sending location every 2s for alert: ${alertId}`, "#a78bfa");
+
+      trackingInterval = setInterval(() => {
+        // Simulate movement by slightly changing coordinates
+        mockLat += 0.0002;
+        mockLng += 0.0002;
+        socket.emit("responder_location_update", {
+          alertId,
+          responderId,
+          location: { lat: mockLat, lng: mockLng }
+        });
+        log(`📤 location_update → lat: ${mockLat.toFixed(4)}, lng: ${mockLng.toFixed(4)}`, "#818cf8");
+      }, 2000);
+    }
+
+    function stopTracking() {
+      if (trackingInterval) {
+        clearInterval(trackingInterval);
+        trackingInterval = null;
+        log("⏹️ Stopped location tracking", "#94a3b8");
+      }
+    }
+
+    function resolveAlert() {
+      if (!socket || !socket.connected) {
+        log("⚠️ Connect first!", "#f59e0b"); return;
+      }
+      const alertId = document.getElementById("resolve-alert-id").value;
+      socket.emit("alert_resolved", { alertId });
+      log(`📤 Emitted: alert_resolved → ${alertId}`, "#22c55e");
+    }
+  </script>
+</body>
+</html>
